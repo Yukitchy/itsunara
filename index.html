@@ -89,7 +89,13 @@
   .pills { display:flex; flex-wrap:wrap; gap:4px; margin-top:4px; }
   .pill { display:inline-flex; align-items:center; gap:4px; height:22px; padding:0 8px 0 2px; border-radius:999px; background:#fff; box-shadow:inset 0 0 0 1px var(--hair); font-size:12px; font-weight:700; }
   .pc { font-style:normal; width:18px; height:18px; border-radius:50%; background:var(--navy); color:#fff; display:flex; align-items:center; justify-content:center; font-size:10px; font-weight:700; }
-  .pc.me { background:var(--blue); }
+  .pc.me { box-shadow:0 0 0 2px #fff, 0 0 0 3.5px var(--blue); }
+  .pill { cursor:pointer; }
+  .pill.sel { background:#fff7e8; box-shadow:inset 0 0 0 2px #e8a33d; }
+  .legend { display:flex; flex-wrap:wrap; gap:6px 12px; background:var(--navy); border-radius:12px; padding:10px 12px; margin-bottom:12px; }
+  .legend .li { display:inline-flex; align-items:center; gap:5px; color:#fff; font-size:12px; font-weight:700; }
+  .legend .dot { width:9px; height:9px; border-radius:50%; flex:none; }
+  .callout { margin-top:8px; background:#fdf3e3; border:1px solid #e8c98a; border-radius:9px; padding:7px 10px; font-size:13px; font-weight:700; color:var(--navy); }
   .pm.o { color:var(--blue); } .pm.t { color:var(--cobalt); } .pm.x, .pm.n { color:var(--slate); }
   .seg { display:flex; gap:6px; flex:none; }
   .seg button { width:46px; height:44px; border:1px solid var(--hair); border-radius:8px; background:#fff; color:var(--mist); font:inherit; font-weight:700; font-size:18px; cursor:pointer; padding:0; }
@@ -390,6 +396,12 @@
     return names;
   }
 
+  // 案3: 人ごとの色（凡例・チップ共通）。並びは boardNames() の順で安定させる
+  var PILL_COLORS = ['#4f83c2', '#c98a4b', '#5da87e', '#8d7cc2', '#d06a93', '#4b96a5', '#a8933f', '#c2704f', '#7ba05b', '#173a5e', '#94402a', '#20606e'];
+  var selPill = null; // タップで名前表示中のピル {name, key}
+  function colorOf(names, n) { var i = names.indexOf(n); return PILL_COLORS[(i < 0 ? 0 : i) % PILL_COLORS.length]; }
+  function markText(m) { return m === '○' ? '行けます' : m === '△' ? '調整できます' : m === '×' ? '行けません' : '未回答'; }
+
   // 自分は未送信の myMarks が最優先、無ければ保存済みの票
   function markOf(name, key) {
     if (name === myName && myMarks[key]) return myMarks[key];
@@ -470,21 +482,35 @@
       if (!g) { g = gmap[gk] = { id: x.d ? 'd-' + gk : '', head: p ? p.date : x.slot.label, rows: [] }; groups.push(g); }
       var pills = names.map(function (n, i) {
         var m = x.marks[i], cls = m === '○' ? 'o' : m === '△' ? 't' : m === '×' ? 'x' : 'n';
-        return '<span class="pill" aria-label="' + esc(n) + ' ' + (m || '未回答') + '"><i class="pc' + (n === myName ? ' me' : '') + '">' + esc(n.charAt(0)) + '</i><span class="pm ' + cls + '">' + (m || '…') + '</span></span>';
+        var sel = selPill && selPill.name === n && selPill.key === x.slot.key;
+        return '<span class="pill' + (sel ? ' sel' : '') + '" data-name="' + esc(n) + '" data-key="' + esc(x.slot.key) + '" aria-label="' + esc(n) + ' ' + (m || '未回答') + '"><i class="pc' + (n === myName ? ' me' : '') + '" style="background:' + colorOf(names, n) + '">' + esc(n.charAt(0)) + '</i><span class="pm ' + cls + '">' + (m || '…') + '</span></span>';
       }).join('');
       var seg = [['○', 'ok'], ['△', 'tri'], ['×', 'no']].map(function (pair) {
         var on = myMarks[x.slot.key] === pair[0];
         return '<button type="button" class="' + pair[1] + (on ? ' on' : '') + '" data-i="' + x.idx + '" data-m="' + pair[0] + '" aria-pressed="' + on + '" aria-label="' + esc(slotLabel(x.slot)) + ' ' + pair[0] + '">' + pair[0] + '</button>';
       }).join('');
-      g.rows.push('<div class="srow' + (x.all ? ' all' : '') + '"><div class="sl"><div class="st">' + esc(p ? p.time : x.slot.label) + '</div><div class="pills">' + pills + '</div></div><div class="seg">' + seg + '</div></div>');
+      var callout = '';
+      if (selPill && selPill.key === x.slot.key) {
+        var sm = markOf(selPill.name, x.slot.key);
+        callout = '<div class="callout">' + esc(selPill.name) + ' → ' + (sm || '…') + '（' + markText(sm) + '）</div>';
+      }
+      g.rows.push('<div class="srow' + (x.all ? ' all' : '') + '"><div class="sl"><div class="st">' + esc(p ? p.time : x.slot.label) + '</div><div class="pills">' + pills + '</div>' + callout + '</div><div class="seg">' + seg + '</div></div>');
     });
+    var legend = names.length > 1 ? '<div class="legend">' + names.map(function (n) { return '<span class="li"><span class="dot" style="background:' + colorOf(names, n) + '"></span>' + esc(n) + '</span>'; }).join('') + '</div>' : '';
     var box = document.getElementById('slots');
-    box.innerHTML = groups.map(function (g) {
+    box.innerHTML = legend + groups.map(function (g) {
       return '<div class="grp"' + (g.id ? ' id="' + g.id + '"' : '') + '>' + esc(g.head) + '</div>' + g.rows.join('');
     }).join('');
     if (!box.dataset.wired) {
       box.dataset.wired = '1';
       box.addEventListener('click', function (e) {
+        var pill = e.target && e.target.closest ? e.target.closest('.pill') : null;
+        if (pill && box.contains(pill)) {
+          var nm = pill.getAttribute('data-name'), ky = pill.getAttribute('data-key');
+          selPill = (selPill && selPill.name === nm && selPill.key === ky) ? null : { name: nm, key: ky };
+          renderBoard();
+          return;
+        }
         var b = e.target, m = b && b.getAttribute && b.getAttribute('data-m');
         if (!m) return;
         var slot = EVENT.slots[+b.getAttribute('data-i')];
